@@ -546,6 +546,9 @@ MonoBehaviour:
   waterAudio: {fileID: 0}
   minStreamSpeedFactor: 0.2
   waterDropDuration: 0.45
+  repairAudioSource: {fileID: 0}
+  repairSound: {fileID: 0}
+  repairSoundVolume: 1
   requiredWrench: {fileID: 0}
   wrenchSwingSpeed: 8
   wrenchSwingAngle: 5

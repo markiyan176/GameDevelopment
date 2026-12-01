@@ -138,6 +138,11 @@ public class PipeLeakRepair : MonoBehaviour
     [Tooltip("Тривалість спадання верхньої точки води по дузі після 100% закручування (у секундах)")]
     [SerializeField] private float waterDropDuration = 0.45f;
 
+    [Header("Звук ремонту (утримання E)")]
+    [SerializeField] private AudioSource repairAudioSource;
+    [SerializeField] private AudioClip repairSound;
+    [SerializeField, Range(0f, 1f)] private float repairSoundVolume = 1f;
+
     [Header("Ключ (перетягни wrench_low__0 із Hierarchy)")]
     [SerializeField] private PickableItem requiredWrench;
     [SerializeField] private float wrenchSwingSpeed = 8f;
@@ -205,11 +210,23 @@ public class PipeLeakRepair : MonoBehaviour
         if (waterAudio != null)
             initialAudioVolume = waterAudio.volume;
 
+        if (repairAudioSource == null && repairSound != null)
+        {
+            repairAudioSource = gameObject.AddComponent<AudioSource>();
+            repairAudioSource.playOnAwake = false;
+            repairAudioSource.loop = true;
+            repairAudioSource.spatialBlend = 1f;
+            repairAudioSource.minDistance = 1f;
+            repairAudioSource.maxDistance = 12f;
+        }
+
         defaultsInitialized = true;
     }
 
     private void ResetLeak()
     {
+        StopRepairSound();
+
         if (waterDropCoroutine != null)
         {
             StopCoroutine(waterDropCoroutine);
@@ -241,6 +258,12 @@ public class PipeLeakRepair : MonoBehaviour
 
     private void Update()
     {
+        if (Time.timeScale == 0f)
+        {
+            StopRepairSound();
+            return;
+        }
+
         if (isRepaired) return;
 
         bool hasWrench = requiredWrench != null && requiredWrench.IsHeld;
@@ -301,6 +324,7 @@ public class PipeLeakRepair : MonoBehaviour
     {
         if (isLookingAtPipe && !hasWrench)
         {
+            StopRepairSound();
             if (IsClickOrEPressed())
                 ShowHint(missingToolMessage);
             return;
@@ -308,6 +332,8 @@ public class PipeLeakRepair : MonoBehaviour
 
         if (isLookingAtPipe && hasWrench && IsEHeld())
         {
+            PlayRepairSound();
+
             repairProgress = Mathf.Clamp01(repairProgress + Time.deltaTime / repairDuration);
 
             if (holdEFillImage != null)
@@ -327,6 +353,8 @@ public class PipeLeakRepair : MonoBehaviour
         }
         else
         {
+            StopRepairSound();
+
             if (isAnimatingWrench)
             {
                 if (hasWrench)
@@ -355,6 +383,26 @@ public class PipeLeakRepair : MonoBehaviour
                 UpdateWaterPressure(1f - repairProgress);
             }
         }
+    }
+
+    private void PlayRepairSound()
+    {
+        if (repairAudioSource == null || repairSound == null) return;
+
+        if (repairAudioSource.clip != repairSound)
+            repairAudioSource.clip = repairSound;
+
+        repairAudioSource.loop = true;
+        repairAudioSource.volume = repairSoundVolume;
+
+        if (!repairAudioSource.isPlaying)
+            repairAudioSource.Play();
+    }
+
+    private void StopRepairSound()
+    {
+        if (repairAudioSource != null && repairAudioSource.isPlaying)
+            repairAudioSource.Stop();
     }
 
     private void AnimateWrench(bool isWorking)
@@ -405,6 +453,7 @@ public class PipeLeakRepair : MonoBehaviour
     private void CompleteRepair()
     {
         isRepaired = true;
+        StopRepairSound();
 
         if (waterParticles != null) waterParticles.Stop();
         if (secondWaterParticles != null) secondWaterParticles.Stop();
@@ -457,6 +506,7 @@ public class PipeLeakRepair : MonoBehaviour
         else
             gameObject.SetActive(false);
     }
+
     private void SetIndicatorVisible(bool visible)
     {
         if (hoverOutline != null)
@@ -539,6 +589,8 @@ public class PipeLeakRepair : MonoBehaviour
 
     private void OnDisable()
     {
+        StopRepairSound();
+
         if (isAnimatingWrench && requiredWrench != null)
         {
             requiredWrench.AnimPositionOffset = Vector3.zero;

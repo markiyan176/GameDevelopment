@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM
@@ -16,6 +17,14 @@ public class TrashShovelInteractable : MonoBehaviour
     [SerializeField] private GameObject interactPromptObject;
     [Tooltip("Image з типом Filled (HoldFilled)")]
     [SerializeField] private Image holdFillImage;
+
+    [Header("Звук під час утримання E")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip holdSound;
+    [Tooltip("Інтервал між повтореннями звуку (сек), поки затиснута E")]
+    [SerializeField] private float soundInterval = 0.35f;
+    [Tooltip("Чи грати звук під час короткої паузи між етапами")]
+    [SerializeField] private bool playSoundDuringPause = false;
 
     [Header("Налаштування 3 етапів прибирання")]
     [SerializeField] private int totalStages = 3;
@@ -39,6 +48,10 @@ public class TrashShovelInteractable : MonoBehaviour
     private bool _inPause = false;
     private float _pauseTimer = 0f;
     private bool _isCleared = false;
+    private bool _isFinishing = false;
+
+    private float _soundTimer = 0f;
+    private float _lastSoundPlayTime = -999f;
 
     private bool _isShoveling = false;
     private bool _hasCachedShovelPose = false;
@@ -50,6 +63,9 @@ public class TrashShovelInteractable : MonoBehaviour
         _hoverOutline = GetComponent<HoverOutline>();
         _initialScale = transform.localScale;
 
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
         if (interactPromptObject != null)
             interactPromptObject.SetActive(false);
 
@@ -59,13 +75,12 @@ public class TrashShovelInteractable : MonoBehaviour
 
     private void Update()
     {
-        if (_isCleared) return;
+        if (_isCleared || _isFinishing) return;
 
         bool isHoldingShovel = playerPickup != null && shovelItem != null && playerPickup.IsHolding(shovelItem);
         bool isLookingAtTrash = _hoverOutline != null && _hoverOutline.IsHighlighted;
         bool isHoldingE = IsInteractHeld();
 
-        // Якщо процес ще не почався — потрібен і погляд на сміття, і лопата, і натиснута E
         if (!_isShoveling)
         {
             bool canStart = isHoldingShovel && isLookingAtTrash;
@@ -84,17 +99,16 @@ public class TrashShovelInteractable : MonoBehaviour
             return;
         }
 
-        // Якщо процес вже йде — достатньо просто тримати E (наводитись знову не треба)
         if (isHoldingE && isHoldingShovel)
         {
             if (interactPromptObject != null && !interactPromptObject.activeSelf)
                 interactPromptObject.SetActive(true);
 
+            ProcessHoldSound();
             ProcessShoveling();
         }
         else
         {
-            // Гравець відпустив E (або викинув лопату) — скидаємо прогрес
             CancelShoveling();
         }
     }
@@ -106,6 +120,7 @@ public class TrashShovelInteractable : MonoBehaviour
         _stageTimer = 0f;
         _inPause = false;
         _pauseTimer = 0f;
+        _soundTimer = 0f;
         transform.localScale = _initialScale;
 
         if (shovelItem != null && !_hasCachedShovelPose)
@@ -123,14 +138,35 @@ public class TrashShovelInteractable : MonoBehaviour
         _stageTimer = 0f;
         _inPause = false;
         _pauseTimer = 0f;
+        _soundTimer = 0f;
 
         if (holdFillImage != null)
             holdFillImage.fillAmount = 0f;
     }
 
+    private void ProcessHoldSound()
+    {
+        if (audioSource == null || holdSound == null) return;
+        if (_inPause && !playSoundDuringPause) return;
+
+        _soundTimer -= Time.deltaTime;
+        if (_soundTimer <= 0f)
+        {
+            TriggerSound();
+            _soundTimer = Mathf.Max(0.05f, soundInterval);
+        }
+    }
+
+    private void TriggerSound()
+    {
+        if (audioSource == null || holdSound == null) return;
+
+        audioSource.PlayOneShot(holdSound);
+        _lastSoundPlayTime = Time.time;
+    }
+
     private void ResetTransformsSmoothly()
     {
-        // Плавно повертаємо сміття у початковий Scale
         if (Vector3.Distance(transform.localScale, _initialScale) > 0.001f)
         {
             transform.localScale = Vector3.Lerp(transform.localScale, _initialScale, Time.deltaTime * scaleResetSpeed);
@@ -140,7 +176,6 @@ public class TrashShovelInteractable : MonoBehaviour
             transform.localScale = _initialScale;
         }
 
-        // Плавно повертаємо лопату у звичайне положення в руці
         if (_hasCachedShovelPose && shovelItem != null)
         {
             Transform shovelTr = shovelItem.transform;
@@ -182,16 +217,13 @@ public class TrashShovelInteractable : MonoBehaviour
         float t = Mathf.Clamp01(_stageTimer / scoopDuration);
         float smoothT = Mathf.SmoothStep(0f, 1f, t);
 
-        // Поступове зменшення Scale на 1/3 на кожному етапі
         float startFactor = 1f - ((float)_currentStage / totalStages);
         float endFactor = 1f - ((float)(_currentStage + 1) / totalStages);
         transform.localScale = _initialScale * Mathf.Lerp(startFactor, endFactor, smoothT);
 
-        // Заповнення іконки E
         if (holdFillImage != null)
             holdFillImage.fillAmount = (_currentStage + t) / totalStages;
 
-        // Проста анімація лопати
         if (_hasCachedShovelPose && shovelItem != null)
         {
             float swing = Mathf.Sin(t * Mathf.PI);
@@ -206,7 +238,7 @@ public class TrashShovelInteractable : MonoBehaviour
 
             if (_currentStage >= totalStages)
             {
-                FinishClearing();
+                StartCoroutine(FinishClearingRoutine());
             }
             else
             {
@@ -216,13 +248,29 @@ public class TrashShovelInteractable : MonoBehaviour
         }
     }
 
-    private void FinishClearing()
+    private IEnumerator FinishClearingRoutine()
     {
-        _isCleared = true;
+        _isFinishing = true;
         _isShoveling = false;
         _hasCachedShovelPose = false;
 
-        // Звільняємо руку гравця і прибираємо лопату
+        // Гарантуємо, що останній звук прозвучить на фіналі, якщо він ще не грає
+        float remainingSoundTime = 0f;
+        if (audioSource != null && holdSound != null)
+        {
+            float elapsedSinceLastPlay = Time.time - _lastSoundPlayTime;
+            if (elapsedSinceLastPlay >= holdSound.length)
+            {
+                TriggerSound();
+                remainingSoundTime = holdSound.length;
+            }
+            else
+            {
+                remainingSoundTime = Mathf.Max(0f, holdSound.length - elapsedSinceLastPlay);
+            }
+        }
+
+        // Відпускаємо лопату та ховаємо UI одразу, щоб гравець бачив завершення дії
         if (shovelItem != null)
         {
             if (playerPickup != null)
@@ -243,6 +291,18 @@ public class TrashShovelInteractable : MonoBehaviour
             _hoverOutline.enabled = false;
         }
 
+        // Ховаємо рендерери й колайдери сміття, але сам об'єкт залишаємо увімкненим до кінця звуку
+        foreach (Renderer rend in GetComponentsInChildren<Renderer>())
+            rend.enabled = false;
+
+        foreach (Collider col in GetComponentsInChildren<Collider>())
+            col.enabled = false;
+
+        if (remainingSoundTime > 0f)
+            yield return new WaitForSeconds(remainingSoundTime);
+
+        _isCleared = true;
+        _isFinishing = false;
         gameObject.SetActive(false);
     }
 

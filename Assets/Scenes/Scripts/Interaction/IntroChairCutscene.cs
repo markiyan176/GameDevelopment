@@ -8,6 +8,8 @@ using UnityEngine.InputSystem;
 
 public class IntroChairCutscene : MonoBehaviour
 {
+    public static bool IsCutsceneActive { get; private set; }
+
     [Header("Пробудження (відкривання очей)")]
     [SerializeField] private GameObject getUpObject;
     [SerializeField] private RectTransform topEyelid;
@@ -40,6 +42,11 @@ public class IntroChairCutscene : MonoBehaviour
     [SerializeField] private float ropeDropForce = 2f;
     [SerializeField] private float ropeDisappearDelay = 3f;
 
+    [Header("Звук визволення (утримання E)")]
+    [SerializeField] private AudioSource ropeAudioSource;
+    [SerializeField] private AudioClip ropeStrainSound;
+    [SerializeField] [Range(0f, 1f)] private float ropeSoundVolume = 1f;
+
     [Header("Утримання E та тряска")]
     [SerializeField] private float holdDuration = 1.5f;
     [SerializeField] private float shakePositionAmount = 0.035f;
@@ -54,8 +61,6 @@ public class IntroChairCutscene : MonoBehaviour
     [Header("UI (необов'язково)")]
     [SerializeField] private GameObject pressEPrompt;
     [SerializeField] private PlayerTutorial playerTutorial;
-
-    
 
     private StarterAssetsInputs _input;
 #if ENABLE_INPUT_SYSTEM
@@ -96,6 +101,9 @@ public class IntroChairCutscene : MonoBehaviour
 
     private void Start()
     {
+        if (ropeAudioSource == null)
+            ropeAudioSource = GetComponent<AudioSource>();
+
         if (getUpObject != null)
             getUpObject.SetActive(true);
         Cursor.lockState = CursorLockMode.Locked;
@@ -103,6 +111,8 @@ public class IntroChairCutscene : MonoBehaviour
 
         if (OxygenDeathHandler.ShouldSkipIntro)
         {
+            IsCutsceneActive = false;
+
             if (getUpObject != null) getUpObject.SetActive(false);
             if (topEyelid != null) topEyelid.gameObject.SetActive(false);
             if (bottomEyelid != null) bottomEyelid.gameObject.SetActive(false);
@@ -117,6 +127,8 @@ public class IntroChairCutscene : MonoBehaviour
             enabled = false;
             return;
         }
+
+        IsCutsceneActive = true;
 
         if (firstPersonController == null && playerCapsule != null)
             firstPersonController = playerCapsule.GetComponent<FirstPersonController>();
@@ -157,26 +169,28 @@ public class IntroChairCutscene : MonoBehaviour
         StartCoroutine(IntroFlowRoutine());
     }
 
+    private void OnDestroy()
+    {
+        StopRopeSound();
+        IsCutsceneActive = false;
+    }
+
     private IEnumerator IntroFlowRoutine()
     {
         _canLook = false;
         _canUntie = false;
 
-        // 1. Відкривання очей
         if (topEyelid != null || bottomEyelid != null || wakeUpFade != null)
         {
             yield return StartCoroutine(WakeUpRoutine());
         }
 
-        // 2. Розблоковуємо ТІЛЬКИ рух камерою (E ще заблокована)
         _canLook = true;
 
         if (playerTutorial != null)
         {
-            // Чекаємо, поки гравець порухає мишею
             yield return StartCoroutine(playerTutorial.RunLookStep());
 
-            // 3. Тепер дозволяємо тримати E і показуємо підказку E
             _canUntie = true;
             playerTutorial.ShowUntieStep();
         }
@@ -253,6 +267,12 @@ public class IntroChairCutscene : MonoBehaviour
 
     private void Update()
     {
+        if (Time.timeScale == 0f)
+        {
+            StopRopeSound();
+            return;
+        }
+
         if (!_canUntie || _isStandingUp) return;
 
         HandleUntieHold();
@@ -260,6 +280,7 @@ public class IntroChairCutscene : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (Time.timeScale == 0f) return;
         if (!_canLook || _isStandingUp) return;
 
         HandleSeatedLook();
@@ -306,6 +327,8 @@ public class IntroChairCutscene : MonoBehaviour
 
         if (holdingE)
         {
+            PlayRopeSound();
+
             _holdTimer += Time.deltaTime;
             _shakeWeight = Mathf.MoveTowards(_shakeWeight, 1f, Time.deltaTime * 6f);
 
@@ -314,11 +337,14 @@ public class IntroChairCutscene : MonoBehaviour
 
             if (_holdTimer >= holdDuration)
             {
+                StopRopeSound();
                 StartCoroutine(StandUpRoutine());
             }
         }
         else
         {
+            StopRopeSound();
+
             float returnFactor = 1f - Mathf.Exp(-shakeReturnSpeed * Time.deltaTime);
             _holdTimer = Mathf.Lerp(_holdTimer, 0f, returnFactor);
             if (_holdTimer < 0.01f) _holdTimer = 0f;
@@ -328,6 +354,26 @@ public class IntroChairCutscene : MonoBehaviour
             if (playerTutorial != null)
                 playerTutorial.SetUntieProgress(_holdTimer / holdDuration);
         }
+    }
+
+    private void PlayRopeSound()
+    {
+        if (ropeAudioSource == null || ropeStrainSound == null) return;
+
+        if (ropeAudioSource.clip != ropeStrainSound)
+            ropeAudioSource.clip = ropeStrainSound;
+
+        ropeAudioSource.loop = true;
+        ropeAudioSource.volume = ropeSoundVolume;
+
+        if (!ropeAudioSource.isPlaying)
+            ropeAudioSource.Play();
+    }
+
+    private void StopRopeSound()
+    {
+        if (ropeAudioSource != null && ropeAudioSource.isPlaying)
+            ropeAudioSource.Stop();
     }
 
     private void ApplyCameraTransform()
@@ -364,6 +410,7 @@ public class IntroChairCutscene : MonoBehaviour
     {
         _isStandingUp = true;
         _canUntie = false;
+        StopRopeSound();
 
         if (pressEPrompt != null)
             pressEPrompt.SetActive(false);
@@ -430,9 +477,9 @@ public class IntroChairCutscene : MonoBehaviour
             }
         }
 
+        IsCutsceneActive = false;
         SetPlayerControl(true);
 
-        // 4. Запускаємо підказку WASD після вставання
         if (playerTutorial != null)
             playerTutorial.StartWasdStep();
 

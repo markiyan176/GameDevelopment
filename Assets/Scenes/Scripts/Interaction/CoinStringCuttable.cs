@@ -20,6 +20,11 @@ public class CoinStringCuttable : MonoBehaviour
     [SerializeField] private Vector3 landLocalRotation = new Vector3(0f, -36.47f, 0f);
     [SerializeField] private float fallDuration = 0.45f;
 
+    [Header("Звук")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip cutSound;
+    [SerializeField] private AudioClip landSound;
+
     [Header("Підказка E (необов'язково)")]
     [SerializeField] private GameObject interactPromptObject;
 
@@ -33,6 +38,9 @@ public class CoinStringCuttable : MonoBehaviour
         _hoverOutline = GetComponent<HoverOutline>();
         _coinPickable = GetComponent<PickableItem>();
         _rb = GetComponent<Rigidbody>();
+
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
 
         // Якщо на монеті залишився Rigidbody — вимикаємо фізику, щоб вона не провалювалася
         if (_rb != null)
@@ -80,6 +88,9 @@ public class CoinStringCuttable : MonoBehaviour
     {
         _isCut = true;
 
+        if (audioSource != null && cutSound != null)
+            audioSource.PlayOneShot(cutSound);
+
         if (interactPromptObject != null)
             interactPromptObject.SetActive(false);
 
@@ -121,6 +132,10 @@ public class CoinStringCuttable : MonoBehaviour
 
         transform.localPosition = landLocalPosition;
         transform.localRotation = targetRot;
+
+        // Звук у момент падіння монетки
+        if (audioSource != null && landSound != null)
+            audioSource.PlayOneShot(landSound);
 
         // 4. Після приземлення вмикаємо ховер і дозволяємо підбір
         _hoverOutline.enabled = true;

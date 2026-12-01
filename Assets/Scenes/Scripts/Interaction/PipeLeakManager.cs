@@ -92,8 +92,19 @@ public class PipeLeakManager : MonoBehaviour
     {
         while (!_spawningStopped)
         {
+            // Чекаємо завершення катсцени розв'язування перед відліком таймера
+            while (IntroChairCutscene.IsCutsceneActive)
+            {
+                if (_spawningStopped) yield break;
+                yield return null;
+            }
+
             yield return new WaitForSeconds(spawnInterval);
             if (_spawningStopped) yield break;
+
+            // Додаткова перевірка на випадок, якщо катсцена активна
+            if (IntroChairCutscene.IsCutsceneActive)
+                continue;
 
             _inactiveLeaks.Clear();
             foreach (GameObject leak in leakPoints)

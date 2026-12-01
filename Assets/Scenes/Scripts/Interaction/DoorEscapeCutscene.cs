@@ -57,6 +57,21 @@ public class DoorEscapeCutscene : MonoBehaviour
     [SerializeField] private float pipesLookAroundAngle = 5f;
     [SerializeField] private GameObject[] cutsceneBursts;
 
+    [Header("Звуки кат-сцени")]
+    [SerializeField] private AudioSource cutsceneAudioSource;
+    [SerializeField] private AudioClip keyInsertSound;
+    [SerializeField, Range(0f, 1f)] private float keyInsertVolume = 1f;
+    [SerializeField] private AudioClip pipeShakeSound;
+    [SerializeField, Range(0f, 1f)] private float pipeShakeVolume = 1f;
+    [SerializeField] private AudioClip waterBurstSound;
+    [SerializeField, Range(0f, 1f)] private float waterBurstVolume = 1f;
+    [SerializeField] private AudioClip doorOpenSound;
+    [SerializeField, Range(0f, 1f)] private float doorOpenVolume = 1f;
+    [SerializeField] private AudioClip slideSound;
+    [SerializeField, Range(0f, 1f)] private float slideVolume = 1f;
+    [SerializeField] private AudioClip doorCloseSound;
+    [SerializeField, Range(0f, 1f)] private float doorCloseVolume = 1f;
+
     [Header("Підміна стін (поки гравець лежить відвернутим)")]
     [SerializeField] private GameObject[] objectsToDisableOnSwap;
     [SerializeField] private GameObject[] objectsToEnableOnSwap;
@@ -117,6 +132,17 @@ public class DoorEscapeCutscene : MonoBehaviour
     {
         if (doorPivot == null) doorPivot = transform;
 
+        if (cutsceneAudioSource == null)
+            cutsceneAudioSource = GetComponent<AudioSource>();
+
+        if (cutsceneAudioSource == null)
+        {
+            cutsceneAudioSource = gameObject.AddComponent<AudioSource>();
+            cutsceneAudioSource.playOnAwake = false;
+            cutsceneAudioSource.loop = false;
+            cutsceneAudioSource.spatialBlend = 0f; // 2D для чіткого звучання під час кат-сцени
+        }
+
         _hoverOutline = GetComponent<HoverOutline>();
         if (_hoverOutline == null && doorPivot != null)
         {
@@ -126,6 +152,58 @@ public class DoorEscapeCutscene : MonoBehaviour
         }
 
         if (warningText != null) warningText.gameObject.SetActive(false);
+    }
+
+    private void PlayCutsceneSound(AudioClip clip, float volume, bool stopPrevious = false)
+    {
+        if (cutsceneAudioSource == null) return;
+
+        if (stopPrevious)
+            cutsceneAudioSource.Stop();
+
+        if (clip != null)
+            cutsceneAudioSource.PlayOneShot(clip, volume);
+    }
+
+    private void SilenceOldRoomAudio()
+    {
+        if (pipeLeakManager != null)
+        {
+            pipeLeakManager.StopSpawningNewLeaks();
+            StopAllAudioSourcesInHierarchy(pipeLeakManager.transform);
+            pipeLeakManager.enabled = false;
+        }
+
+        if (roomFloodController != null)
+        {
+            StopAllAudioSourcesInHierarchy(roomFloodController.transform);
+            roomFloodController.enabled = false;
+        }
+
+        if (objectsToDisableOnSwap != null)
+        {
+            for (int i = 0; i < objectsToDisableOnSwap.Length; i++)
+            {
+                if (objectsToDisableOnSwap[i] != null)
+                    StopAllAudioSourcesInHierarchy(objectsToDisableOnSwap[i].transform);
+            }
+        }
+    }
+
+    private void StopAllAudioSourcesInHierarchy(Transform root)
+    {
+        if (root == null) return;
+
+        AudioSource[] sources = root.GetComponentsInChildren<AudioSource>(true);
+        for (int i = 0; i < sources.Length; i++)
+        {
+            AudioSource src = sources[i];
+            if (src == null || src == cutsceneAudioSource) continue;
+
+            src.Stop();
+            src.volume = 0f;
+            src.enabled = false;
+        }
     }
 
     private void Update()
@@ -157,6 +235,7 @@ public class DoorEscapeCutscene : MonoBehaviour
         _cutsceneStarted = true;
         StartCoroutine(CutsceneRoutine());
     }
+
     private void HideHeldItemsExceptKey()
     {
         if (handHoldPoints == null) return;
@@ -243,6 +322,7 @@ public class DoorEscapeCutscene : MonoBehaviour
                 keyOutline.enabled = false;
         }
     }
+
     private float GetBurstsTotalDuration()
     {
         if (cutsceneBursts == null || burstDelayBetweenLeaks <= 0f)
@@ -337,7 +417,7 @@ public class DoorEscapeCutscene : MonoBehaviour
         // 1. Підхід до замка
         yield return MoveCameraPose(playerTr, camRoot, lockCamPos, lockCamRot, 1.4f);
 
-        // 2. Вставляння та прокручування ключа на 360° (з легким похитуванням камери)
+        // 2. Вставляння та прокручування ключа на 360° (звук 1 спрацьовує всередині після вставляння)
         StartIdleSway(camRoot);
         yield return InsertAndTurnKeyRoutine();
         StopIdleSway();
@@ -345,9 +425,12 @@ public class DoorEscapeCutscene : MonoBehaviour
         // 3. Плавний розворот до труб
         yield return MoveCameraPose(playerTr, camRoot, pipesLookPos, pipesLookRot, 1.5f);
 
-        // 4. Легка тряска труб і швидка черга проривів із підняттям води
+        // 4. Звук 2 перед тряскою труб -> тряска -> Звук 3 (вода) і прориви
         StartIdleSway(camRoot);
+        PlayCutsceneSound(pipeShakeSound, pipeShakeVolume);
         yield return ShakePipesRoutine();
+
+        PlayCutsceneSound(waterBurstSound, waterBurstVolume);
 
         if (roomFloodController != null)
             roomFloodController.SetCutsceneRiseSpeed(cutsceneFloodRiseSpeed);
@@ -369,7 +452,8 @@ public class DoorEscapeCutscene : MonoBehaviour
         if (keyLockSlot != null && doorPivot != null)
             keyLockSlot.SetParent(doorPivot, true);
 
-        // 6. Відкриття дверей на Y: -46.817
+        // 6. Звук 4 перед самим відкриттям дверей -> відкриття дверей
+        PlayCutsceneSound(doorOpenSound, doorOpenVolume);
         yield return OpenDoorRoutine();
 
         // 7. Застрибування в наступну кімнату (приземлення раніше фінальної точки)
@@ -382,10 +466,13 @@ public class DoorEscapeCutscene : MonoBehaviour
 
         yield return DiveCameraPose(playerTr, camRoot, landingPos, landingRot, diveDuration, diveArcHeight);
 
-        // 7.5. Проскользування по підлозі до фінальної точки з плавним гальмуванням
+        // 7.5. Звук 5 перед скользінням -> проскользування по підлозі
+        PlayCutsceneSound(slideSound, slideVolume);
         yield return SlideOnFloorRoutine(playerTr, camRoot, fallenPos, fallenRot, slideDuration);
 
-        // 8. Поки гравець лежить відвернутим — підміна кімнати/стін (ключ зникне разом зі старою кімнатою)
+        // 8. Звук 6 (закриття дверей) одразу після скользіння -> гасимо звуки старої кімнати та підміняємо її
+        PlayCutsceneSound(doorCloseSound, doorCloseVolume, stopPrevious: true);
+        SilenceOldRoomAudio();
         SwapRoomMeshes();
         HideUnderwaterUi();
         yield return new WaitForSeconds(lieDownPause);
@@ -502,6 +589,9 @@ public class DoorEscapeCutscene : MonoBehaviour
 
         keyItem.transform.localPosition = Vector3.zero;
         keyItem.transform.localRotation = Quaternion.identity;
+
+        // Звук 1: ключ вставився в замок
+        PlayCutsceneSound(keyInsertSound, keyInsertVolume);
 
         Quaternion slotStartRot = keyLockSlot.localRotation;
         elapsed = 0f;

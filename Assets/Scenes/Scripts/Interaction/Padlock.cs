@@ -23,14 +23,25 @@ public class Padlock : MonoBehaviour
     [Tooltip("Через скільки секунд колодка зникне (0 = залишиться лежати на підлозі)")]
     [SerializeField] private float destroyAfterSeconds = 0f;
 
+    [Header("Звуки")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip unlockSound;
+    [SerializeField] private AudioClip fallHitSound;
+    [SerializeField] [Range(0f, 1f)] private float soundVolume = 1f;
+    [SerializeField] private float fallSoundYThreshold = -22.55f;
+
     [Header("Подія (наприклад, відкриття люка або звук)")]
     [SerializeField] private UnityEvent onUnlocked;
 
     private HoverOutline hoverOutline;
     private bool isUnlocked;
+    private bool hasPlayedFallSound;
 
     private void Awake()
     {
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
         hoverOutline = GetComponent<HoverOutline>();
         if (hoverOutline == null)
             hoverOutline = GetComponentInParent<HoverOutline>();
@@ -38,7 +49,15 @@ public class Padlock : MonoBehaviour
 
     private void Update()
     {
-        if (isUnlocked) return;
+        if (isUnlocked)
+        {
+            if (!hasPlayedFallSound && transform.position.y <= fallSoundYThreshold)
+            {
+                hasPlayedFallSound = true;
+                PlaySound(fallHitSound);
+            }
+            return;
+        }
 
         // Оскільки HoverOutline.RequiredItem = ключ, IsHighlighted == true лише коли ключ у руках
         if (hoverOutline != null && hoverOutline.IsHighlighted && IsInteractPressed())
@@ -51,6 +70,8 @@ public class Padlock : MonoBehaviour
     {
         if (isUnlocked) return;
         isUnlocked = true;
+
+        PlaySound(unlockSound);
 
         // 1. Вимикаємо ховер, щоб замок більше не підсвічувався
         if (hoverOutline != null)
@@ -91,6 +112,12 @@ public class Padlock : MonoBehaviour
         {
             Destroy(gameObject, destroyAfterSeconds);
         }
+    }
+
+    private void PlaySound(AudioClip clip)
+    {
+        if (audioSource != null && clip != null)
+            audioSource.PlayOneShot(clip, soundVolume);
     }
 
     private bool IsInteractPressed()

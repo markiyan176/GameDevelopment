@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -35,12 +36,26 @@ public class SafeKeypad : MonoBehaviour
     [SerializeField] private Button btnEnter;
     [SerializeField] private Button btnClear;
 
+    [Header("Звуки")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip buttonClickSound;
+    [SerializeField, Range(0f, 1f)] private float buttonClickVolume = 1f;
+    [SerializeField] private AudioClip unlockSound;
+    [SerializeField, Range(0f, 1f)] private float unlockVolume = 1f;
+
     [Header("Керування гравцем (необов'язково)")]
     [Tooltip("Скрипти руху/камери гравця, які треба вимкнути під час вводу коду")]
     [SerializeField] private MonoBehaviour[] scriptsToDisableWhileOpen;
 
     [Header("Підказка E (необов'язково)")]
     [SerializeField] private GameObject interactPromptObject;
+
+    [Header("Анімація відкриття")]
+    [Tooltip("Перетягни сюди об'єкт (кришку/дверцята), який має рухатися")]
+    [SerializeField] private Transform animatedObject;
+    [SerializeField] private Vector3 openLocalPosition = new Vector3(0f, 1.36f, 0.21f);
+    [SerializeField] private Vector3 openLocalRotation = new Vector3(-27.825f, 0f, 0f);
+    [SerializeField] private float animationDuration = 1.0f;
 
     private HoverOutline _hoverOutline;
     private string _currentInput = "";
@@ -50,6 +65,17 @@ public class SafeKeypad : MonoBehaviour
     private void Awake()
     {
         _hoverOutline = GetComponent<HoverOutline>();
+
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
+        if (audioSource == null)
+        {
+            audioSource = gameObject.AddComponent<AudioSource>();
+            audioSource.playOnAwake = false;
+            audioSource.loop = false;
+            audioSource.spatialBlend = 0f;
+        }
 
         if (interactPromptObject != null)
             interactPromptObject.SetActive(false);
@@ -137,6 +163,8 @@ public class SafeKeypad : MonoBehaviour
 
     public void OnDigitPressed(string digit)
     {
+        PlaySound(buttonClickSound, buttonClickVolume);
+
         if (_currentInput.Length >= maxDigits) return;
 
         _currentInput += digit;
@@ -145,6 +173,8 @@ public class SafeKeypad : MonoBehaviour
 
     public void OnCancelPressed()
     {
+        PlaySound(buttonClickSound, buttonClickVolume);
+
         if (_currentInput.Length == 0) return;
 
         _currentInput = _currentInput.Substring(0, _currentInput.Length - 1);
@@ -153,6 +183,8 @@ public class SafeKeypad : MonoBehaviour
 
     public void OnClearPressed()
     {
+        PlaySound(buttonClickSound, buttonClickVolume);
+
         _currentInput = "";
         UpdateDisplay();
     }
@@ -161,6 +193,8 @@ public class SafeKeypad : MonoBehaviour
     {
         if (_currentInput == correctCode)
         {
+            PlaySound(unlockSound, unlockVolume);
+
             _isUnlocked = true;
             CloseKeypad();
 
@@ -172,12 +206,46 @@ public class SafeKeypad : MonoBehaviour
                 _hoverOutline.SetHighlighted(false);
                 _hoverOutline.enabled = false;
             }
+
+            if (animatedObject != null)
+                StartCoroutine(AnimateOpen());
         }
         else
         {
+            PlaySound(buttonClickSound, buttonClickVolume);
+
             _currentInput = "";
             UpdateDisplay();
         }
+    }
+
+    private void PlaySound(AudioClip clip, float volume)
+    {
+        if (audioSource != null && clip != null)
+            audioSource.PlayOneShot(clip, volume);
+    }
+
+    private IEnumerator AnimateOpen()
+    {
+        Vector3 startPos = animatedObject.localPosition;
+        Quaternion startRot = animatedObject.localRotation;
+        Quaternion targetRot = Quaternion.Euler(openLocalRotation);
+
+        float elapsed = 0f;
+
+        while (elapsed < animationDuration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / animationDuration));
+
+            animatedObject.localPosition = Vector3.Lerp(startPos, openLocalPosition, t);
+            animatedObject.localRotation = Quaternion.Slerp(startRot, targetRot, t);
+
+            yield return null;
+        }
+
+        animatedObject.localPosition = openLocalPosition;
+        animatedObject.localRotation = targetRot;
     }
 
     private void UpdateDisplay()

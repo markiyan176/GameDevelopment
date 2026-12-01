@@ -46,6 +46,12 @@ public class LightSwitch : MonoBehaviour
     [Header("Червона лампочка біля вимикача (горить, коли світло вимкнено)")]
     [SerializeField] private GameObject[] indicatorLightObjects;
 
+    [Header("Звуки вимикача")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip switchOnSound;
+    [SerializeField] private AudioClip switchOffSound;
+    [SerializeField] [Range(0f, 1f)] private float soundVolume = 1f;
+
     [Header("Стартовий стан")]
     [SerializeField] private bool isOn = true;
 
@@ -62,6 +68,9 @@ public class LightSwitch : MonoBehaviour
     {
         if (leverTransform == null)
             leverTransform = transform;
+
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
 
         hoverOutline = GetComponent<HoverOutline>();
         if (hoverOutline == null)
@@ -94,6 +103,16 @@ public class LightSwitch : MonoBehaviour
     {
         isOn = !isOn;
         ApplyState(instant: false);
+        PlaySwitchSound();
+    }
+
+    private void PlaySwitchSound()
+    {
+        if (audioSource == null) return;
+
+        AudioClip clipToPlay = isOn ? switchOnSound : switchOffSound;
+        if (clipToPlay != null)
+            audioSource.PlayOneShot(clipToPlay, soundVolume);
     }
 
     private void CacheMaterials(Renderer[] renderers, List<Material> targetList)

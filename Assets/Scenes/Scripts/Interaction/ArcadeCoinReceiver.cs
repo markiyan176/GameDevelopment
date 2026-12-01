@@ -24,6 +24,13 @@ public class ArcadeCoinReceiver : MonoBehaviour
     [SerializeField] private Vector3 coinLocalScale = Vector3.one;
     [SerializeField] private float insertDuration = 0.4f;
 
+    [Header("Звук")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip coinInsertSound;
+    [SerializeField] private AudioClip completeSound;
+    [SerializeField] private AudioClip knifeEjectSound;
+    [SerializeField, Range(0f, 1f)] private float knifeEjectVolume = 1f;
+
     [Header("Нагорода: виліт ножа після 4 монет")]
     [SerializeField] private PickableItem rewardKnife;
     [SerializeField] private Vector3 knifeStartLocalPosition = new Vector3(-53.45f, 0.31f, 6.42f);
@@ -44,6 +51,9 @@ public class ArcadeCoinReceiver : MonoBehaviour
     private void Awake()
     {
         _hoverOutline = GetComponent<HoverOutline>();
+
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
 
         if (_hoverOutline != null)
         {
@@ -133,6 +143,10 @@ public class ArcadeCoinReceiver : MonoBehaviour
         coin.transform.localRotation = Quaternion.Euler(startLocalRotation);
         coin.transform.localScale = coinLocalScale;
 
+        // 2.5. Звук закидання монетки
+        if (audioSource != null && coinInsertSound != null)
+            audioSource.PlayOneShot(coinInsertSound);
+
         // 3. Плавно переміщуємо в слот
         Quaternion startRot = Quaternion.Euler(startLocalRotation);
         Quaternion endRot = Quaternion.Euler(endLocalRotation);
@@ -159,10 +173,17 @@ public class ArcadeCoinReceiver : MonoBehaviour
         if (arcadeScreenUI != null)
             arcadeScreenUI.AddCoin();
 
-        // 5. Якщо це була остання монета — викидаємо ніж на підлогу
+        // 5. Якщо це була остання монета — програємо звук, чекаємо його завершення і викидаємо ніж
         if (!_knifeEjected && arcadeScreenUI != null && arcadeScreenUI.IsComplete && rewardKnife != null)
         {
             _knifeEjected = true;
+
+            if (audioSource != null && completeSound != null)
+            {
+                audioSource.PlayOneShot(completeSound);
+                yield return new WaitForSeconds(completeSound.length);
+            }
+
             yield return StartCoroutine(EjectKnifeRoutine());
         }
 
@@ -173,6 +194,9 @@ public class ArcadeCoinReceiver : MonoBehaviour
     {
         rewardKnife.gameObject.SetActive(true);
         rewardKnife.SetLocked(true);
+
+        if (audioSource != null && knifeEjectSound != null)
+            audioSource.PlayOneShot(knifeEjectSound, knifeEjectVolume);
 
         HoverOutline knifeHover = rewardKnife.GetComponent<HoverOutline>();
         if (knifeHover != null)

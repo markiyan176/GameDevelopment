@@ -50,6 +50,13 @@ public class ChestBreachController : MonoBehaviour
     [Tooltip("Перетягни сюди BoxCollider скрині, який заважає підібрати предмет усередині після відкриття")]
     [SerializeField] private Collider[] collidersToDisableOnUnlock;
 
+    [Header("Звуки")]
+    [SerializeField] private AudioSource audioSource;
+    [SerializeField] private AudioClip stepCompleteSound;
+    [SerializeField, Range(0f, 1f)] private float stepCompleteVolume = 1f;
+    [SerializeField] private AudioClip chestOpenSound;
+    [SerializeField, Range(0f, 1f)] private float chestOpenVolume = 1f;
+
     [Header("Таймінги та відкат прогресу")]
     [SerializeField] private float requiredHoldDuration = 0.5f;
     [SerializeField] private float rollbackSpeedPerSecond = 0.65f;
@@ -103,6 +110,9 @@ public class ChestBreachController : MonoBehaviour
 
     private void Awake()
     {
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
         _hoverOutline = GetComponent<HoverOutline>();
         CachePlayerCrouchReflection();
 
@@ -252,6 +262,7 @@ public class ChestBreachController : MonoBehaviour
                 return;
             }
 
+            PlaySound(stepCompleteSound, stepCompleteVolume);
             RefreshActiveKeySlotsForCurrentStep();
         }
     }
@@ -288,6 +299,8 @@ public class ChestBreachController : MonoBehaviour
         _isUnlocked = true;
         _currentStepIndex = TotalSteps;
         ResetSlotProgress();
+
+        PlaySound(chestOpenSound, chestOpenVolume);
 
         PipeLeakManager leakManager = FindObjectOfType<PipeLeakManager>();
         if (leakManager != null)
@@ -329,6 +342,12 @@ public class ChestBreachController : MonoBehaviour
             StopCoroutine(_openCoverCoroutine);
 
         _openCoverCoroutine = StartCoroutine(OpenCoverRoutine());
+    }
+
+    private void PlaySound(AudioClip clip, float volume)
+    {
+        if (audioSource != null && clip != null)
+            audioSource.PlayOneShot(clip, volume);
     }
 
     private IEnumerator OpenCoverRoutine()
